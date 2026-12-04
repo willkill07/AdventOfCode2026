@@ -9,11 +9,20 @@ set(CMAKE_CXX_EXTENSIONS Off)
 add_library(aoc_options INTERFACE)
 target_compile_features(aoc_options INTERFACE cxx_std_26)
 target_compile_options(aoc_options INTERFACE "--embed-dir=${CMAKE_CURRENT_SOURCE_DIR}")
-# Clang warns on #embed with -Wc23-extensions even in C++26 mode
 target_compile_options(aoc_options INTERFACE
-    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wno-c23-extensions>
-    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-fconstexpr-steps=2000000000>
-    $<$<CXX_COMPILER_ID:GNU>:-fconstexpr-ops-limit=2000000000>
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:
+        -Wno-c23-extensions
+        -stdlib=libc++
+        -fconstexpr-steps=2000000000
+    >
+    $<$<CXX_COMPILER_ID:GNU>:
+        -fconstexpr-ops-limit=2000000000
+    >
+)
+target_link_libraries(aoc_options INTERFACE
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:
+        -stdlib=libc++
+    >
 )
 
 file(GLOB AOC_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")

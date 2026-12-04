@@ -1,10 +1,8 @@
 #include <algorithm>
-#include <array>
 #include <print>
 #include <ranges>
 #include <string>
 #include <string_view>
-#include <utility>
 
 constexpr std::size_t cost_to_print(std::string_view barcode) {
     // trim unnecessary information
@@ -14,11 +12,9 @@ constexpr std::size_t cost_to_print(std::string_view barcode) {
     while (not barcode.empty() and barcode.back() == '?') {
         barcode.remove_suffix(1);
     }
-
     // early exit
     std::size_t const n{barcode.size()};
     if (n <= 1) return 1;
-
     // runtime "sieve-like" validation
     for (std::size_t p{1}; p < n; ++p) {
         bool valid{true};
@@ -45,21 +41,14 @@ constexpr static auto solve = [] {
     constexpr static char data_str[] {
         #embed "inputs/day04.in"
     };
-
     constexpr static std::string_view input{data_str, sizeof(data_str)};
-    constexpr static std::size_t N{std::ranges::count(input, '\n')};
-    constexpr static std::array<std::string_view, N>  barcodes = [] {
-        std::array<std::string_view, N> mapped;
-        std::string_view all{input};
-        for (std::size_t i{0}; i < N; ++i) {
-            std::size_t const end{all.find('\n')};
-            mapped[i] = all.subview(0, end);
-            all = all.subview(end + 1);
-        }
-        return mapped;
-    }();
 
-    std::size_t const part1{std::ranges::fold_left(barcodes | std::views::transform(cost_to_print), 0zu, std::plus{})};
+    auto costs = input
+        | std::views::split('\n')
+        | std::views::filter([] (auto&& r) { return not r.empty(); })
+        | std::views::transform([] (auto&& r) { return std::string_view{r}; })
+        | std::views::transform(cost_to_print);
+    std::size_t const part1{std::ranges::fold_left(costs, 0zu, std::plus{})};
 
     std::string barcode{input};
     std::erase(barcode, '\n');
@@ -68,8 +57,9 @@ constexpr static auto solve = [] {
     return std::pair{part1, part2};
 }();
 
+constexpr auto& [part1, part2] = solve;
+
 int main() {
-    auto [part1, part2] = solve;
     std::println("Part 1: {}", part1);
     std::println("Part 2: {}", part2);
 }
