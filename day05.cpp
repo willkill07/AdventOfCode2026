@@ -5,76 +5,61 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <variant>
 
-enum class ButtonKind : unsigned char {
-    Append,
-    Multiply,
-    Divide,
-    Octal,
-    Replace,
+struct Append {
+    std::size_t digit;
+    constexpr std::size_t operator()(std::size_t n) const { return n * 10 + digit; }
 };
 
-struct Button {
+struct Multiply {
+    std::size_t factor;
+    constexpr std::size_t operator()(std::size_t n) const { return n * factor; }
+};
 
-    static constexpr Button from_append(std::size_t n) {
-        return Button{ButtonKind::Append, n};
-    }
+struct Divide {
+    std::size_t divisor;
+    constexpr std::size_t operator()(std::size_t n) const { return n / divisor; }
+};
 
-    static constexpr Button from_multiply(std::size_t n) {
-        return Button{ButtonKind::Multiply, n};
-    }
+struct Backspace {
+    constexpr std::size_t operator()(std::size_t n) const { return n / 10; }
+};
 
-    static constexpr Button from_divide(std::size_t n = 10) {
-        return Button{ButtonKind::Divide, n};
-    }
-
-    static constexpr Button from_octal() {
-        return Button{ButtonKind::Octal};
-    }
-
-    static constexpr Button from_replace(std::size_t a, std::size_t b) {
-        return Button{ButtonKind::Replace, a, b};
-    }
-
+struct Octal {
     constexpr std::size_t operator()(std::size_t n) const {
-        switch (kind) {
-            case ButtonKind::Append: return n * 10 + a;
-            case ButtonKind::Multiply: return n * a;
-            case ButtonKind::Divide: return n / a;
-            case ButtonKind::Octal: {
-                std::size_t result{0};
-                std::size_t place{1};
-                do {
-                    auto const digit{n % 8};
-                    n /= 8;
-                    result += digit * place;
-                    place *= 10;
-                } while (n != 0);
-                return result;
-            }
-            case ButtonKind::Replace: {
-                std::size_t result{0};
-                std::size_t place{1};
-                do {
-                    auto const digit{n % 10};
-                    n /= 10;
-                    result += (digit == a ? b : digit) * place;
-                    place *= 10;
-                } while (n != 0);
-                return result;
-            }
-        }
+        std::size_t result{0};
+        std::size_t place{1};
+        do {
+            result += (n % 8) * place;
+            n /= 8;
+            place *= 10;
+        } while (n != 0);
+        return result;
     }
-
-private:
-    constexpr Button(ButtonKind kind) : kind{kind} {}
-    constexpr Button(ButtonKind kind, std::size_t a) : kind{kind}, a{a} {}
-    constexpr Button(ButtonKind kind, std::size_t a, std::size_t b) : kind{kind}, a{a}, b{b} {}
-
-    ButtonKind kind;
-    std::size_t a{0};
-    std::size_t b{0};
 };
+
+struct Replace {
+    std::size_t from;
+    std::size_t to;
+    constexpr std::size_t operator()(std::size_t n) const {
+        std::size_t result{0};
+        std::size_t place{1};
+        do {
+            auto const digit{n % 10};
+            result += (digit == from ? to : digit) * place;
+            n /= 10;
+            place *= 10;
+        } while (n != 0);
+        return result;
+    }
+};
+
+using Button = std::variant<Append, Multiply, Divide, Backspace, Octal, Replace>;
+
+constexpr std::size_t press(Button const& button, std::size_t n) {
+    return std::visit([n](auto const& operation) { return operation(n); }, button);
+}
 
 constexpr auto make_buttons(std::string_view input) {
     constexpr auto num = [] (std::string_view s) {
@@ -90,17 +75,17 @@ constexpr auto make_buttons(std::string_view input) {
         std::string_view const text{input.substr(0, end)};
         input.remove_prefix(end + 1);
         if (text == "oct") {
-            buttons.push_back(Button::from_octal());
+            buttons.push_back(Octal{});
         } else if (text == "bksp") {
-            buttons.push_back(Button::from_divide());
+            buttons.push_back(Backspace{});
         } else if (text.front() == '*') {
-            buttons.push_back(Button::from_multiply(num(text.substr(1))));
+            buttons.push_back(Multiply{num(text.substr(1))});
         } else if (text.front() == '/') {
-            buttons.push_back(Button::from_divide(num(text.substr(1))));
+            buttons.push_back(Divide{num(text.substr(1))});
         } else if (auto const arrow{text.find("->")}; arrow != text.npos) {
-            buttons.push_back(Button::from_replace(num(text.substr(0, arrow)), num(text.substr(arrow + 2))));
+            buttons.push_back(Replace{num(text.substr(0, arrow)), num(text.substr(arrow + 2))});
         } else {
-            buttons.push_back(Button::from_append(num(text)));
+            buttons.push_back(Append{num(text)});
         }
     }
     return buttons;
@@ -112,7 +97,7 @@ constexpr std::size_t solve_part1(std::ranges::random_access_range auto&& button
         reached.push_back(n);
         if (depth == 3) return;
         for (Button const& button : buttons) {
-            self(button(n), depth + 1);
+            self(press(button, n), depth + 1);
         }
     };
     visit();
@@ -130,7 +115,7 @@ constexpr std::size_t solve_part2(std::ranges::random_access_range auto&& button
     std::size_t sum{0};
     for (std::size_t head{0}; head < pending.size(); ++head) {
         for (Button const& button : buttons) {
-            auto const next{button(pending[head])};
+            auto const next{press(button, pending[head])};
             if (next >= seen.size() or seen[next]) continue;
             seen[next] = true;
             pending.push_back(next);
