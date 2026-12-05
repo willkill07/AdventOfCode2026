@@ -2,140 +2,141 @@
 #include <array>
 #include <charconv>
 #include <print>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-using ButtonFn = void(*)(std::string&);
+enum class ButtonKind : unsigned char {
+    Append,
+    Multiply,
+    Divide,
+    Octal,
+    Replace,
+};
 
-constexpr std::size_t to_number(std::string_view s, int base = 10) {
-    std::size_t amount{};
-    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), amount, base);
-    if (ec != std::errc{} or ptr != s.data() + s.size()) throw "Invalid number";
-    return amount;
-}
+struct Button {
 
-constexpr std::string to_string(std::size_t n, int base = 10) {
-    char buf[64]{};
-    const auto [end, ec] = std::to_chars(buf, buf + sizeof(buf), n, base);
-    if (ec != std::errc{}) throw "Conversion failed";
-    return std::string{buf, end};
-}
-
-template <auto& Data, std::size_t Start, std::size_t Length>
-consteval ButtonFn make_button() {
-    constexpr std::string_view btn_str{Data + Start, Length};
-    if constexpr (btn_str[1] == '*') {
-        constexpr auto n = to_number(btn_str.substr(2, btn_str.size() - 3));
-        return [](std::string& s) {
-            s = to_string(to_number(s) * n);
-        };
-    } else if constexpr (btn_str[1] == '/') {
-        constexpr auto n = to_number(btn_str.substr(2, btn_str.size() - 3));
-        return [](std::string& s) {
-            s = to_string(to_number(s) / n);
-        };
-    } else if constexpr (btn_str == "[oct]") {
-        return [](std::string& s) {
-            s = to_string(to_number(s), 8);
-        };
-    } else if constexpr (btn_str == "[bksp]") {
-        return [](std::string& s) {
-            if (s.size() == 1) {
-                s[0] = '0';
-            } else {
-                s.pop_back();
-            }
-        };
-    } else if constexpr (btn_str.contains('>')) {
-        constexpr auto arrow{btn_str.find("->")};
-        constexpr auto from{to_number(btn_str.substr(1, arrow - 1))};
-        constexpr auto to{to_number(btn_str.substr(arrow + 2, btn_str.size() - arrow - 3))};
-        return [](std::string& s) {
-            char const a{'0' + from};
-            char const b{'0' + to};
-            std::ranges::replace(s, a, b);
-        };
-    } else {
-        constexpr auto n = to_number(btn_str.substr(1, btn_str.size() - 2));
-        return [](std::string& s) {
-            if (s == "0") s.clear();
-            s += to_string(n);
-        };
+    static constexpr Button from_append(std::size_t n) {
+        return Button{ButtonKind::Append, n};
     }
-}
 
-template <auto& Data>
-consteval auto make_buttons() {
-    constexpr auto spans = [] {
-        constexpr std::string_view input{Data, sizeof(Data)};
-        constexpr auto count = std::ranges::count(input, '[');
-        std::array<std::pair<std::size_t, std::size_t>, count> result{};
-        std::size_t pos{0};
-        for (auto& [start, length] : result) {
-            start = input.find('[', pos);
-            std::size_t const end{input.find(']', start)};
-            length = end - start + 1;
-            pos = end + 1;
+    static constexpr Button from_multiply(std::size_t n) {
+        return Button{ButtonKind::Multiply, n};
+    }
+
+    static constexpr Button from_divide(std::size_t n = 10) {
+        return Button{ButtonKind::Divide, n};
+    }
+
+    static constexpr Button from_octal() {
+        return Button{ButtonKind::Octal};
+    }
+
+    static constexpr Button from_replace(std::size_t a, std::size_t b) {
+        return Button{ButtonKind::Replace, a, b};
+    }
+
+    constexpr std::size_t operator()(std::size_t n) const {
+        switch (kind) {
+            case ButtonKind::Append: return n * 10 + a;
+            case ButtonKind::Multiply: return n * a;
+            case ButtonKind::Divide: return n / a;
+            case ButtonKind::Octal: {
+                std::size_t result{0};
+                std::size_t place{1};
+                do {
+                    auto const digit{n % 8};
+                    n /= 8;
+                    result += digit * place;
+                    place *= 10;
+                } while (n != 0);
+                return result;
+            }
+            case ButtonKind::Replace: {
+                std::size_t result{0};
+                std::size_t place{1};
+                do {
+                    auto const digit{n % 10};
+                    n /= 10;
+                    result += (digit == a ? b : digit) * place;
+                    place *= 10;
+                } while (n != 0);
+                return result;
+            }
         }
-        return result;
-    }();
+    }
 
-    return [&]<std::size_t... I>(std::index_sequence<I...>) {
-        return std::array<ButtonFn, sizeof...(I)>{make_button<Data, spans[I].first, spans[I].second>()...};
-    }(std::make_index_sequence<spans.size()>{});
+private:
+    constexpr Button(ButtonKind kind) : kind{kind} {}
+    constexpr Button(ButtonKind kind, std::size_t a) : kind{kind}, a{a} {}
+    constexpr Button(ButtonKind kind, std::size_t a, std::size_t b) : kind{kind}, a{a}, b{b} {}
+
+    ButtonKind kind;
+    std::size_t a{0};
+    std::size_t b{0};
+};
+
+constexpr auto make_buttons(std::string_view input) {
+    constexpr auto num = [] (std::string_view s) {
+        std::size_t n{};
+        auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
+        if (ec != std::errc{} or end != s.data() + s.size()) throw "Invalid number";
+        return n;
+    };
+    std::vector<Button> buttons;
+    for (std::size_t pos{input.find('[')}; pos != input.npos; pos = input.find('[')) {
+        input.remove_prefix(pos + 1);
+        std::size_t const end{input.find(']')};
+        std::string_view const text{input.substr(0, end)};
+        input.remove_prefix(end + 1);
+        if (text == "oct") {
+            buttons.push_back(Button::from_octal());
+        } else if (text == "bksp") {
+            buttons.push_back(Button::from_divide());
+        } else if (text.front() == '*') {
+            buttons.push_back(Button::from_multiply(num(text.substr(1))));
+        } else if (text.front() == '/') {
+            buttons.push_back(Button::from_divide(num(text.substr(1))));
+        } else if (auto const arrow{text.find("->")}; arrow != text.npos) {
+            buttons.push_back(Button::from_replace(num(text.substr(0, arrow)), num(text.substr(arrow + 2))));
+        } else {
+            buttons.push_back(Button::from_append(num(text)));
+        }
+    }
+    return buttons;
 }
 
-template <std::size_t N>
-constexpr std::size_t solve_part1(const std::array<ButtonFn, N>& buttons) {
+constexpr std::size_t solve_part1(std::ranges::random_access_range auto&& buttons) {
     std::vector<std::size_t> reached;
-    auto visit = [&](auto&& self, const std::string& s, int depth) {
-        reached.push_back(to_number(s));
+    auto visit = [&](this auto&& self, std::size_t n = 0, int depth = 0) {
+        reached.push_back(n);
         if (depth == 3) return;
-        for (auto button : buttons) {
-            std::string next{s};
-            button(next);
-            self(self, next, depth + 1);
+        for (Button const& button : buttons) {
+            self(button(n), depth + 1);
         }
     };
-    visit(visit, "0", 0);
+    visit();
     std::ranges::sort(reached);
     auto const duplicates{std::ranges::unique(reached)};
     reached.erase(duplicates.begin(), duplicates.end());
-    return std::ranges::fold_left(reached, 0zu, std::plus{});
+    return std::ranges::fold_left(reached, std::size_t{}, std::plus{});
 }
 
-template <std::size_t N>
-constexpr std::size_t solve_part2(const std::array<ButtonFn, N>& buttons) {
-    enum class State : unsigned char {
-        Unreachable,
-        Discovered,
-        Processed
-    };
-    std::array<State, 10'000> seen{};
-    seen.fill(State::Unreachable);
-    std::size_t sum{};
-    seen[0] = State::Discovered;
-    bool changed{false};
-    do {
-        changed = false;
-        for (std::size_t n = 0; n < seen.size(); ++n) {
-            if (seen[n] != State::Discovered) continue;
-            seen[n] = State::Processed;
-            auto const s{to_string(n)};
-            for (auto button : buttons) {
-                auto next{s};
-                button(next);
-                if (next.size() > 4) continue;
-                if (std::size_t const value{to_number(next)}; seen[value] == State::Unreachable) {
-                    seen[value] = State::Discovered;
-                    sum += value;
-                    changed = true;
-                }
-            }
+constexpr std::size_t solve_part2(std::ranges::random_access_range auto&& buttons) {
+    std::array<bool, 10'000> seen{};
+    std::vector<std::size_t> pending;
+    pending.push_back(0);
+    seen[0] = true;
+    std::size_t sum{0};
+    for (std::size_t head{0}; head < pending.size(); ++head) {
+        for (Button const& button : buttons) {
+            auto const next{button(pending[head])};
+            if (next >= seen.size() or seen[next]) continue;
+            seen[next] = true;
+            pending.push_back(next);
+            sum += next;
         }
-    } while (changed);
+    }
     return sum;
 }
 
@@ -143,7 +144,7 @@ constexpr static auto solve = [] {
     constexpr static char data_str[]{
         #embed "inputs/day05.in"
     };
-    constexpr auto buttons = make_buttons<data_str>();
+    std::vector const buttons{make_buttons({data_str, sizeof(data_str)})};
     return std::pair{solve_part1(buttons), solve_part2(buttons)};
 }();
 
