@@ -10,6 +10,9 @@ add_library(aoc_options INTERFACE)
 target_compile_features(aoc_options INTERFACE cxx_std_26)
 target_compile_options(aoc_options INTERFACE "--embed-dir=${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(aoc_options INTERFACE
+    -Wall
+    -Wextra
+    -Wconversion
     $<$<CXX_COMPILER_ID:Clang,AppleClang>:
         -Wno-c23-extensions
         -stdlib=libc++
