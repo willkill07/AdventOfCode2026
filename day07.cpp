@@ -15,55 +15,66 @@ struct Point {
     constexpr bool operator==(Point const&) const noexcept = default;
     constexpr Point operator-(Point const& other) const noexcept { return {x - other.x, y - other.y}; }
     constexpr Point operator*(std::int64_t n) const noexcept { return {x * n, y * n}; }
-    constexpr Point operator/(std::int64_t n) const noexcept { return {x / n, y / n}; }
+    constexpr Point operator/(std::int64_t n) noexcept { return {x / n, y / n}; }
 };
 
-struct Equation {
-    std::flat_map<std::size_t, std::int64_t, std::greater<>> terms;
-    Point rhs{0, 0};
+using Terms = std::flat_map<std::size_t, std::int64_t, std::greater<>>;
+using Term = Terms::value_type;
 
-    constexpr void add(std::size_t id, std::int64_t coefficient) {
+struct Equation {
+    friend struct Equations;
+
+    template <std::same_as<Term> ... Ts>
+    constexpr Equation(Point const& rhs, Ts... terms) : terms{}, rhs{rhs} {
+        (..., add(terms.first, terms.second));
+    }
+
+    template <std::same_as<Term> ... Ts>
+    constexpr Equation(Ts... terms) : Equation{Point{0, 0}, terms...} {}
+
+    constexpr decltype(auto) first_id(this auto&& self) { return self.terms.begin()->first; }
+    constexpr decltype(auto) first_coeff(this auto&& self) { return self.terms.begin()->second; }
+
+    constexpr void normalize() {
+        std::int64_t div{0};
+        for (long coeff : std::views::values(terms)) {
+            if ((div = std::gcd(div, coeff)) == 1) return;
+        }
+        if ((div = std::gcd(div, std::gcd(rhs.x, rhs.y))) == 1) return;
+        for (long& coeff : std::views::values(terms)) {
+            coeff /= div;
+        }
+        rhs = rhs / div;
+    }
+
+    constexpr void eliminate(Equation const& other) {
+        std::int64_t a{first_coeff()};
+        std::int64_t b{other.first_coeff()};
+        std::int64_t const div{std::gcd(a, b)};
+        a /= div;
+        b /= div;
+        for (long& coeff : std::views::values(terms)) {
+            coeff *= b;
+        }
+        for (auto const& [id, coeff] : other.terms) {
+            add(id, -a * coeff);
+        }
+        rhs = rhs * b - other.rhs * a;
+    }
+
+private:
+    constexpr void add(std::size_t id, std::int64_t coeff) {
         auto const it{terms.try_emplace(id, 0).first};
-        if ((it->second += coefficient) == 0) {
+        if ((it->second += coeff) == 0) {
             terms.erase(it);
         }
     }
 
-    constexpr void normalize() {
-        std::int64_t divisor{0};
-        for (auto coefficient : terms | std::views::values) {
-            divisor = std::gcd(divisor, coefficient);
-            if (divisor == 1) return;
-        }
-        divisor = std::gcd(divisor, std::gcd(rhs.x, rhs.y));
-        if (divisor == 1) return;
-        for (auto& coefficient : terms | std::views::values) {
-            coefficient /= divisor;
-        }
-        rhs = rhs / divisor;
-    }
-
-    constexpr void eliminate(Equation const& other) {
-        std::int64_t a{terms.begin()->second};
-        std::int64_t b{other.terms.begin()->second};
-        std::int64_t const divisor{std::gcd(a, b)};
-        a /= divisor;
-        b /= divisor;
-        if (b != 1) {
-            for (auto& coefficient : terms | std::views::values) {
-                coefficient *= b;
-            }
-        }
-        for (auto const& [id, coefficient] : other.terms) {
-            add(id, -a * coefficient);
-        }
-        rhs = rhs * b - other.rhs * a;
-    }
+    Terms terms;
+    Point rhs{0, 0};
 };
 
 struct Equations {
-    std::flat_map<std::string_view, std::size_t> names;
-    std::vector<Equation> pivots{1};
 
     constexpr Equations(std::string_view input) {
         constexpr static auto num = [] (std::string_view s) {
@@ -76,28 +87,33 @@ struct Equations {
             std::size_t const comma{s.find(',')};
             return Point{num(s.substr(0, comma)), num(s.substr(comma + 1))};
         };
-        for (auto range : input | std::views::split('\n')) {
+        for (auto range : std::views::split(input, '\n')) {
             if (range.empty()) continue;
             std::string_view line{range};
             auto const is{line.find(" is ")};
             auto const id{intern(line.substr(0, is))};
             line.remove_prefix(is + 4);
-            Equation equation;
-            bool const between{line.starts_with("between ")};
-            equation.add(id, between ? 2 : 1);
-            if (between) {
+            if (bool const between{line.starts_with("between ")}; between) {
                 line.remove_prefix(8);
                 auto const pos{line.find(" and ")};
-                equation.add(intern(line.substr(0, pos)), -1);
-                equation.add(intern(line.substr(pos + 5)), -1);
+                insert(Equation{
+                    Term{id, between ? 2l : 1l},
+                    Term{intern(line.substr(0, pos)), -1l},
+                    Term{intern(line.substr(pos + 5)), -1l},
+                });
             } else if (line.starts_with("at ")) {
-                equation.rhs = pair(line.substr(3));
+                insert(Equation{
+                    pair(line.substr(3)),
+                    Term{id, between ? 2l : 1l}
+                });
             } else {
                 auto const pos{line.find(" from ")};
-                equation.add(intern(line.substr(pos + 6)), -1);
-                equation.rhs = pair(line.substr(0, pos));
+                insert(Equation{
+                    pair(line.substr(0, pos)),
+                    Term{id, between ? 2l : 1l},
+                    Term{intern(line.substr(pos + 6)), -1l}
+                });
             }
-            insert(std::move(equation));
         }
     }
 
@@ -107,26 +123,31 @@ struct Equations {
         return it->second;
     }
 
-    constexpr void reduce(Equation& equation) const {
-        while (not equation.terms.empty()) {
-            auto const& pivot{pivots[equation.terms.begin()->first]};
+    constexpr Point resolve(std::string_view key) const {
+        Equation e{Term{names.at(key), -1l}, Term{0zu, 1l}};
+        reduce(e);
+        return e.rhs / e.first_coeff();
+    }
+
+private:
+
+    constexpr void reduce(Equation& e) const {
+        while (not e.terms.empty()) {
+            Equation const& pivot{pivots[e.first_id()]};
             if (pivot.terms.empty()) break;
-            equation.eliminate(pivot);
+            e.eliminate(pivot);
         }
     }
 
-    constexpr void insert(Equation equation) {
-        reduce(equation);
-        if (equation.terms.empty()) return;
-        equation.normalize();
-        pivots[equation.terms.begin()->first] = std::move(equation);
+    constexpr void insert(Equation e) {
+        reduce(e);
+        if (e.terms.empty()) return;
+        e.normalize();
+        pivots[e.first_id()] = std::move(e);
     }
 
-    constexpr Point resolve(std::string_view key) const {
-        Equation equation{{{names.at(key), -1}, {0, 1}}};
-        reduce(equation);
-        return equation.rhs / (equation.terms.begin()->second);
-    }
+    std::flat_map<std::string_view, std::size_t> names;
+    std::vector<Equation> pivots{1};
 };
 
 constexpr static auto solve = [] {
