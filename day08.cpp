@@ -19,56 +19,35 @@ struct Input {
     }
 
 private:
-    constexpr static std::size_t triangular(std::size_t n) {
-        if (n & 1zu) {
-            return n * ((n + 1zu) / 2zu);
-        } else {
-            return (n / 2zu) * (n + 1zu);
-        }
-    }
-
-    constexpr static std::size_t find_step(std::size_t k) {
-        std::size_t lo{1};
-        std::size_t hi{1};
-        while (triangular(hi) <= k) hi *= 2zu;
-        while (lo < hi) {
-            std::size_t const mid{lo + (hi - lo) / 2zu};
-            if (triangular(mid) <= k) {
-                lo = mid + 1zu;
-            } else {
-                hi = mid;
-            }
-        }
-        return lo;
-    }
-
     constexpr char at(std::size_t i) const {
+        constexpr static auto find_step = [](std::size_t k) {
+            std::size_t n{k + 1};
+            while (true) {
+                std::size_t const next{(n + 2zu * k / n + 1zu) / 2zu};
+                if (next >= n) return n;
+                n = next;
+            }
+        };
         while (i >= seed.size()) {
             std::size_t const k{i - seed.size()};
             std::size_t const n{find_step(k)};
-            std::size_t const offset{k - triangular(n - 1zu)};
-            i = 2zu * n - 2zu - offset;
+            i = (n - 1zu) * (n + 4zu) / 2zu - k;
         }
         return seed[i];
     }
 };
 
 constexpr Input parse(std::string_view input) {
-    constexpr static auto num = [](std::string_view s) {
+    auto const next = [&] {
+        input.remove_prefix(input.find(": ") + 2zu);
+        return input.substr(0, input.find('\n'));
+    };
+    auto const num = [](std::string_view s) {
         std::size_t n{};
         std::from_chars(s.data(), s.data() + s.size(), n);
         return n;
     };
-    std::size_t const space1{input.find(": ")};
-    std::size_t const end1{input.find('\n', space1)};
-    std::size_t const space2{input.find(": ", end1)};
-    std::size_t const end2{input.find('\n', space2)};
-    std::size_t const space3{input.find(": ", end2)};
-    std::size_t const end3{input.find('\n', space3)};
-    std::string_view const seed{input.substr(space1 + 2, end1 - (space1 + 2))};
-    std::size_t const start{num(input.substr(space2 + 2, end2 - (space2 + 2)))};
-    std::size_t const length{num(input.substr(space3 + 2, end3 - (space3 + 2)))};
-    return Input{seed, start, length};
+    return Input{next(), num(next()), num(next())};
 }
 
 constexpr static auto solve = [] {
