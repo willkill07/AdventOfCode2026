@@ -1,19 +1,18 @@
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
+#include <initializer_list>
 #include <print>
 #include <ranges>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-// Directions are ordered clockwise so XOR with OPPOSITES reverses a direction.
-constexpr unsigned DIRECTIONS{4};
-constexpr unsigned NORTH{1u << 0}, EAST{1u << 1}, SOUTH{1u << 2}, WEST{1u << 3};
-constexpr unsigned DIR_MASK{(1u << DIRECTIONS) - 1};
-constexpr unsigned OPPOSITES{DIRECTIONS / 2};
-constexpr int TRACE_DEGREE{2};
-constexpr std::size_t COLUMN_FACTOR{1000};
-constexpr std::size_t PADDING{2};
+// Invariant: directions are implicitly ordered clockwise so XOR with 2 reverses a direction.
+constexpr auto DIRS{std::views::iota(0u, 4u)};
+constexpr unsigned DIR_MASK{(1u << DIRS.size()) - 1};
+constexpr std::array PREVIOUS_DIRS{0u, 3u}; // North and west
 
 // Both lookup tables are indexed by the four-bit connection mask.
 constexpr std::string_view SHAPES{"#  L |F  J- 7  ."};
@@ -25,47 +24,40 @@ constexpr std::array COSTS{0u, 0u, 0u, 11u, 0u, 2u, 5u, 0u, 0u, 13u, 3u, 0u, 7u,
 // Assumes consistent input and that deterministic deductions suffice to
 // reconstruct the complete circuit. Contradictions are not checked.
 class Board {
-    std::size_t const stride;                          // Padded row width
-    std::array<std::size_t, DIRECTIONS> const offsets; // Relative neighbor indices
-    // Upper nibble: required edges; lower nibble: undecided edges.
-    // Invariant: A direction absent from both masks is forbidden.
-    std::vector<unsigned> grid;                        // Packed required and undecided connections
-    std::vector<std::size_t> endpoints;                // Opposite endpoints of active paths
-    std::vector<std::size_t> pending{};                // Tiles awaiting constraint propagation
-    std::size_t components{0};                         // Number of disconnected paths
-    std::size_t score{0};                              // Accumulated printing cost
-    bool prevent_cycles{false};                        // Enforce a single circuit
+    std::size_t const stride;                           // Padded row width
+    std::array<std::size_t, DIRS.size()> const offsets; // Relative neighbor indices
+    std::vector<unsigned> grid;                         // High nibble: required; low nibble: undecided
+    std::vector<std::size_t> endpoints;                 // Opposite endpoints of active paths
+    std::vector<std::size_t> pending;                   // Work stack of actionable tiles
+    std::size_t components{0};                          // Number of connected components
+    std::size_t score{0};                               // Accumulated printing cost
+    bool prevent_cycles{false};                         // Part Two cycle constraint
 
     constexpr void schedule(std::size_t i) {
-        unsigned const tile{grid[i]};
-        if ((tile & DIR_MASK) and (std::popcount(tile) == TRACE_DEGREE or std::popcount(tile >> 4) == TRACE_DEGREE)) {
+        if (unsigned const tile{grid[i]}; (tile & DIR_MASK) and (std::popcount(tile) == 2 or std::popcount(tile >> 4) == 2)) {
             pending.push_back(i);
         }
     }
 
     constexpr void forbid_cycle(std::size_t first, std::size_t last) {
         if (not prevent_cycles or components <= 1) return;
-        for (unsigned d{0}; d < DIRECTIONS; ++d) {
-            if (first + offsets[d] == last) {
-                set_edge(first, d, false);
-                return;
-            }
+        if (auto const it{std::ranges::find(offsets, last - first)}; it != offsets.end()) {
+            set_edge(first, static_cast<unsigned>(it - offsets.begin()), false);
         }
     }
 
-    constexpr void set_edge(std::size_t i, unsigned d, bool connect) {
-        unsigned const bit{1u << d};
+    constexpr void set_edge(std::size_t i, unsigned dir, bool connect) {
+        unsigned const bit{1u << dir};
         if (not (grid[i] & bit)) return;
-        std::size_t const j{i + offsets[d]};
-        auto const update{[&](std::size_t pos, unsigned mask) {
-            grid[pos] ^= connect ? mask | (mask << 4) : mask;
-            if (unsigned const cost{connect ? COSTS[grid[pos] >> 4] : 0u}; cost) {
-                score += cost * (pos / stride + COLUMN_FACTOR * (pos % stride - 1));
+        std::size_t const j{i + offsets[dir]};
+        for (auto const& [pos, mask] : {std::pair{i, bit}, std::pair{j, 1u << (dir ^ 2u)}}) {
+            unsigned& tile{grid[pos]};
+            tile ^= connect ? mask | (mask << 4) : mask;
+            if (unsigned const cost{connect ? COSTS[tile >> 4] : 0u}; cost) {
+                score += cost * (pos / stride + 1'000zu * (pos % stride - 1));
             }
             schedule(pos);
-        }};
-        update(i, bit);
-        update(j, 1u << (d ^ OPPOSITES));
+        }
         if (not connect) return;
         std::size_t const first{endpoints[i]};
         std::size_t const last{endpoints[j]};
@@ -78,50 +70,45 @@ class Board {
 
 public:
     constexpr explicit Board(std::string_view input)
-    : stride{input.find('\n') + PADDING}
+    : stride{input.find('\n') + 2zu}
     , offsets{0zu - stride, 1zu, stride, 0zu - 1zu}
-    , grid(((input.size() + 1) / (stride - 1) + PADDING) * stride)
+    , grid(((input.size() + 1zu) / (stride - 1zu) + 2zu) * stride)
     , endpoints(grid.size()) {
         pending.reserve(grid.size());
         auto const for_each_tile{[&](auto const& fn) {
-            for (auto const [y, row] : input | std::views::split('\n') | std::views::enumerate) {
-                std::size_t const base{(static_cast<std::size_t>(y) + 1) * stride + 1};
-                for (auto const [x, c] : row | std::views::enumerate) {
-                    if (c != '#') {
-                        fn(base + static_cast<std::size_t>(x), c);
-                    }
-                }
+            for (auto const [idx, c] : input | std::views::enumerate) {
+                if (c == '#' or c == '\n') continue;
+                std::size_t const i{static_cast<std::size_t>(idx)};
+                // Account for the extra padding column per row and the initial border.
+                fn(i + i / (stride - 1zu) + stride + 1zu, c);
             }
         }};
         for_each_tile([&](std::size_t i, char) {
             endpoints[i] = i;
             ++components;
-            if (endpoints[i - 1]) {
-                grid[i] |= WEST;
-                grid[i - 1] |= EAST;
-            }
-            if (endpoints[i - stride]) {
-                grid[i] |= NORTH;
-                grid[i - stride] |= SOUTH;
+            for (unsigned const dir : PREVIOUS_DIRS) {
+                std::size_t const j{i + offsets[dir]};
+                if (endpoints[j]) {
+                    grid[i] |= 1u << dir;
+                    grid[j] |= 1u << (dir ^ 2u);
+                }
             }
         });
         for_each_tile([&](std::size_t i, char c) {
-            unsigned const shape{static_cast<unsigned>(SHAPES.find(c))};
-            if (shape != DIR_MASK) {
-                for (unsigned d{0}; d < DIRECTIONS; ++d) {
-                    set_edge(i, d, (shape & (1u << d)) != 0);
+            if (unsigned const shape{static_cast<unsigned>(SHAPES.find(c))}; shape != DIR_MASK) {
+                for (unsigned const dir : DIRS) {
+                    set_edge(i, dir, (shape & (1u << dir)) != 0);
                 }
             }
             schedule(i);
         });
     }
 
-    constexpr std::size_t propagate(bool repair = false) {
-        if (repair) {
-            prevent_cycles = true;
-            for (std::size_t i{stride}; i < grid.size() - stride; ++i) {
-                if (endpoints[i] > i and std::has_single_bit(grid[i] >> 4)) {
-                    forbid_cycle(i, endpoints[i]);
+    [[nodiscard]] constexpr std::size_t solve(bool repair = false) {
+        if (repair and not std::exchange(prevent_cycles, true)) {
+            for (std::size_t const i : std::views::iota(0zu, endpoints.size())) {
+                if (std::size_t const other{endpoints[i]}; other > i and std::has_single_bit(grid[i] >> 4)) {
+                    forbid_cycle(i, other);
                 }
             }
         }
@@ -130,9 +117,8 @@ public:
             pending.pop_back();
             unsigned const tile{grid[i]};
             if (not (tile & DIR_MASK)) continue;
-            bool const force{std::popcount(tile) == TRACE_DEGREE};
-            for (unsigned d{0}; d < DIRECTIONS; ++d) {
-                set_edge(i, d, force);
+            for (bool const force{std::popcount(tile) == 2}; unsigned const dir : DIRS) {
+                set_edge(i, dir, force);
             }
         }
         return score;
@@ -144,7 +130,7 @@ constexpr auto solve = [] {
         #embed "inputs/day09.in"
     };
     Board board{{data_str, sizeof(data_str)}};
-    return std::pair{board.propagate(), board.propagate(true)};
+    return std::pair{board.solve(), board.solve(true)};
 }();
 
 constexpr auto& [part1, part2] = solve;
