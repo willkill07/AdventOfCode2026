@@ -34,4 +34,11 @@ foreach(src IN LISTS AOC_SOURCES)
     get_filename_component(target_name "${src}" NAME_WLE)
     add_executable("${target_name}" "${src}")
     target_link_libraries("${target_name}" PRIVATE aoc_options)
+
+    # Clang's experimental interpreter rejects Day 5's constexpr std::variant visitation.
+    if(NOT target_name STREQUAL "day05")
+        target_compile_options("${target_name}" PRIVATE
+            $<$<CXX_COMPILER_ID:Clang>:-fexperimental-new-constant-interpreter>
+        )
+    endif()
 endforeach()
