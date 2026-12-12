@@ -10,6 +10,8 @@
 #include <tuple>
 #include <utility>
 
+#include "utils.hpp"
+
 struct Light {
     std::array<std::size_t, 4> neighbors{};
     std::size_t degree{};
@@ -96,10 +98,8 @@ constexpr std::size_t solve_part1(Lights const& lights) {
     std::array<std::size_t, 2> prev{};
     // walk the diagonal (side / 2) steps
     for (std::size_t step{0}; step < side / 2; ++step) {
-        std::array<std::size_t, 2> next{};
-        std::ranges::copy_if(lights.at(curr).connections(), next.begin(), [&](std::size_t id) {
-            return not std::ranges::contains(prev, id);
-        });
+        // The corner and each diagonal step have two forward neighbors.
+        std::array const next{lights.at(curr).connections() | std::views::filter([&](std::size_t id) { return not std::ranges::contains(prev, id); }) | to_array<2>};
         curr = diagonal(lights, curr, next[0], next[1]);
         prev = next;
     }

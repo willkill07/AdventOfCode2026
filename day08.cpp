@@ -1,10 +1,11 @@
-#include <algorithm>
 #include <array>
 #include <charconv>
 #include <print>
 #include <ranges>
 #include <string_view>
 #include <utility>
+
+#include "utils.hpp"
 
 class Input {
     std::string_view seed{};
@@ -48,9 +49,7 @@ public:
 
     template <std::size_t N>
     constexpr std::array<char, N> extract() const {
-        std::array<char, N> result{};
-        std::ranges::transform(std::views::iota(0zu, N), result.begin(), [this](std::size_t i) { return at(start - 1 + i); });
-        return result;
+        return std::views::iota(0zu, N) | std::views::transform([this](std::size_t i) { return at(start - 1 + i); }) | to_array<N>;
     }
 
     constexpr std::size_t N() const noexcept { return length; }

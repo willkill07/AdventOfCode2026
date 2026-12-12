@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "utils.hpp"
+
 constexpr std::size_t NONE{std::numeric_limits<std::size_t>::max()};
 constexpr auto DIRS{std::views::iota(0zu, 4zu)};
 
@@ -41,7 +43,7 @@ struct Maze {
                     maze.distance = distance;
                 }
                 auto& [moves, reverse] = maze.nodes.emplace_back();
-                std::ranges::transform(offsets, moves.begin(), [&](std::size_t offset) {
+                moves = offsets | std::views::transform([&](std::size_t offset) {
                     std::size_t const next{pos + offset};
                     if (grid[next] == '#') return i;
                     if (ids[next] == NONE) {
@@ -49,11 +51,11 @@ struct Maze {
                         pending.emplace_back(next, distance + 1);
                     }
                     return ids[next];
-                });
-                std::ranges::transform(DIRS, reverse.begin(), [&](std::size_t dir) {
+                }) | to_array<offsets.size()>;
+                reverse = DIRS | std::views::transform([&](std::size_t dir) {
                     std::size_t const prev{moves[dir ^ 2zu]};
                     return std::array{prev == i ? NONE : prev, moves[dir] == i ? i : NONE};
-                });
+                }) | to_array<DIRS.size()>;
             }
             return maze;
         }) |
