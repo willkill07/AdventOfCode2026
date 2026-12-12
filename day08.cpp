@@ -1,5 +1,4 @@
 #include <array>
-#include <charconv>
 #include <print>
 #include <ranges>
 #include <string_view>
@@ -37,11 +36,7 @@ public:
             input.remove_prefix(input.find(": ") + 2zu);
             return input.substr(0, input.find('\n'));
         };
-        auto const num = [](std::string_view s) {
-            std::size_t n{};
-            std::from_chars(s.data(), s.data() + s.size(), n);
-            return n;
-        };
+        constexpr auto num{parse_integer<std::size_t, IntegerParsing::prefix>};
         seed = next();
         start = num(next());
         length = num(next());

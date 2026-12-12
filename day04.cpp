@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+#include "utils.hpp"
+
 constexpr std::size_t cost_to_print(std::string_view barcode) {
     // trim unnecessary information
     while (not barcode.empty() and barcode.front() == '?') {
@@ -43,10 +45,7 @@ constexpr static auto solve = [] {
     };
     constexpr static std::string_view input{data_str, sizeof(data_str)};
 
-    auto costs = input
-        | std::views::split('\n')
-        | std::views::filter([] (auto&& r) { return not r.empty(); })
-        | std::views::transform([] (auto&& r) { return std::string_view{r}; })
+    auto costs = split_nonempty(input, '\n')
         | std::views::transform(cost_to_print);
     std::size_t const part1{std::ranges::fold_left(costs, 0zu, std::plus{})};
 

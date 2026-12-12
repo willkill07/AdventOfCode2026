@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <charconv>
 #include <concepts>
 #include <functional>
 #include <print>
@@ -7,6 +6,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "utils.hpp"
 
 constexpr std::int64_t ITEM{2026};
 using Pair = std::pair<std::int64_t, std::int64_t>;
@@ -32,17 +33,11 @@ struct Instruction {
 };
 
 constexpr auto parse(std::string_view input) {
-    constexpr static auto number{[](std::string_view s) {
-        std::int64_t n{};
-        std::from_chars(s.data(), s.data() + s.size(), n);
-        return n;
-    }};
-    return input
-        | std::views::split('\n')
-        | std::views::filter(std::not_fn(std::ranges::empty))
-        | std::views::transform([](auto const& line) {
+    constexpr static auto number{parse_integer<std::int64_t, IntegerParsing::prefix>};
+    return split_nonempty(input, '\n')
+        | std::views::transform([](std::string_view line) {
             constexpr std::string_view PREFIX{"acc = "}, ADD{"acc + "};
-            std::string_view const s{std::string_view{line}.substr(PREFIX.size())};
+            std::string_view const s{line.substr(PREFIX.size())};
             bool const reflect{not s.starts_with(ADD)};
             std::size_t const pos{s.find_first_of("<>")};
             int const condition{pos == s.npos ? 0 : s[pos] == '<' ? -1 : 1};

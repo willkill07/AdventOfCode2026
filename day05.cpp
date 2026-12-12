@@ -1,11 +1,12 @@
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <print>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include <variant>
+
+#include "utils.hpp"
 
 struct Append {
     std::size_t digit;
@@ -62,12 +63,7 @@ constexpr std::size_t press(Button const& button, std::size_t n) {
 }
 
 constexpr auto make_buttons(std::string_view input) {
-    constexpr auto num = [] (std::string_view s) {
-        std::size_t n{};
-        auto const [end, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
-        if (ec != std::errc{} or end != s.data() + s.size()) throw "Invalid number";
-        return n;
-    };
+    constexpr auto num{parse_integer<std::size_t, IntegerParsing::whole>};
     std::vector<Button> buttons;
     for (std::size_t pos{input.find('[')}; pos != input.npos; pos = input.find('[')) {
         input.remove_prefix(pos + 1);

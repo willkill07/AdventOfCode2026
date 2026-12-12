@@ -199,8 +199,9 @@ constexpr auto solve{[] {
         #embed "inputs/day10.in"
     };
     std::string_view input{data_str, sizeof(data_str)};
-    return std::ranges::fold_left(std::views::split(input, std::string_view{"\n\n"}) | std::views::filter([](auto const& region) { return not region.empty(); }), std::pair{1zu, 1zu}, [](auto answer, auto region) {
-        std::vector const mazes{parse(std::string_view{region})};
+    auto regions{split_nonempty(input, std::string_view{"\n\n"})};
+    return std::ranges::fold_left(regions, std::pair{1zu, 1zu}, [](auto answer, std::string_view region) {
+        std::vector const mazes{parse(region)};
         answer.first *= std::ranges::fold_left(std::views::transform(mazes, &Maze::distance), 0zu, std::plus{});
         answer.second *= broadcast(mazes);
         return answer;

@@ -1,4 +1,3 @@
-#include <charconv>
 #include <flat_map>
 #include <functional>
 #include <numeric>
@@ -7,6 +6,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "utils.hpp"
 
 struct Point {
     std::int64_t x{0};
@@ -79,17 +80,13 @@ struct Equations {
     constexpr Equations(std::string_view input) {
         constexpr static auto num = [] (std::string_view s) {
             if (s.starts_with('+')) s.remove_prefix(1);
-            std::int64_t n{};
-            std::from_chars(s.data(), s.data() + s.size(), n);
-            return n;
+            return parse_integer<std::int64_t, IntegerParsing::prefix>(s);
         };
         constexpr static auto pair = [] (std::string_view s) {
             std::size_t const comma{s.find(',')};
             return Point{num(s.substr(0, comma)), num(s.substr(comma + 1))};
         };
-        for (auto range : std::views::split(input, '\n')) {
-            if (range.empty()) continue;
-            std::string_view line{range};
+        for (auto line : split_nonempty(input, '\n')) {
             auto const is{line.find(" is ")};
             auto const id{intern(line.substr(0, is))};
             line.remove_prefix(is + 4);

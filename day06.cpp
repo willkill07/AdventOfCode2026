@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstdlib>
 #include <flat_map>
 #include <print>
@@ -38,22 +37,16 @@ struct Point {
 };
 
 constexpr auto make_lights(std::string_view input) {
-    constexpr auto num = [](std::string_view s) {
-        std::size_t n{};
-        std::from_chars(s.data(), s.data() + s.size(), n);
-        return n;
-    };
-    auto edges{input
-        | std::views::split('\n')
-        | std::views::filter([](auto const& line) { return not line.empty(); })
-        | std::views::transform([=](auto const& token) {
-            std::string_view const line{token};
+    constexpr auto num{parse_integer<std::size_t, IntegerParsing::prefix>};
+    auto edges{split_nonempty(input, '\n')
+        | std::views::transform([=](std::string_view line) {
             std::size_t const dash{line.find('-')};
             std::size_t const from{num(line.substr(0, dash))};
             return line.substr(dash + 1)
                 | std::views::split(',')
-                | std::views::transform([=](auto const& neighbor) {
-                    return std::pair{from, num(std::string_view{neighbor})};
+                | std::views::transform(to_string_view)
+                | std::views::transform([=](std::string_view neighbor) {
+                    return std::pair{from, num(neighbor)};
                 });
         })
         | std::views::join};
